@@ -194,12 +194,25 @@ class NodeUtil:
     def _extract_tar_gz(source_file_path, target_path):
         print(f"Extracting {source_file_path} to {target_path}")
         with tarfile.TarFile.open(source_file_path) as tf:
+            if hasattr(tarfile, "data_filter"):
+                # PEP 706 "data" filter (Python 3.12, 3.11.4, 3.10.12, 3.9.17, 3.8.17 and later):
+                # refuses members and links that would leave target_path, and device files.
+                tf.extractall(target_path, filter="data")
+                return
+            # Older Python: config and bin archives only hold plain files and directories,
+            # so refuse anything else and anything that would land outside target_path.
+            root = Path(target_path).resolve()
             for member in tf.getmembers():
+                dest = (root / member.name).resolve()
+                if dest != root and root not in dest.parents:
+                    raise ValueError(f"Refusing {member.name!r}: outside {root}")
+                if not (member.isfile() or member.isdir()):
+                    raise ValueError(f"Refusing {member.name!r}: not a plain file or directory")
                 tf.extract(member, target_path)
 
     @property
     def _network_url(self):
-        return f"http://{self._url}/{self._network_name}"
+        return f"https://{self._url}/{self._network_name}"
 
     def _pull_protocol_version(self, protocol_version, platform="deb"):
         self._verify_casper_user()
